@@ -1,0 +1,950 @@
+{
+  "sts-001": {
+    "id": "sts-001",
+    "name": "sts:AssumeRole",
+    "description": "A principal with `sts:AssumeRole` permission can assume IAM roles that trust them in their trust policy. We refer to this as two-way trust, or bidirectional trust. Direction 1 is the forward trust - the starting principal that has `sts:AssumeRole` permission on one or more roles. Direction 2 is the reverse trust - the target role must trust the starting principal to assume it. It's important to remember that if the target role trusts the account `root`, like this `arn:aws:iam::012345678901:root`, this trust extends to all principals in the account and satisfies direction 2. If this bidirectional trust is in place, the starting principal can assume the target role gain access to any elevated permissions by assuming the target role. However there is an edge case, noted in the prerequisites below. If the target role's trust policy trusts the starting principal explicitly, e.g, `arn:aws:iam::012345678901:user/startUser`, and that principal is in the same account as the target role, that principal does not need `sts:AssumeRole` permission. They just can assume the  role without any permissions.",
+    "recommendation": "- Avoiding using the account root notation (`arn:aws:iam::012345678901:root`) for internal accounts. This is fine to use with external accounts along with the externalID field, but is almost always overly permissive when used for internal AWS accounts.\n- Only allow trusted principals to assume sensitive roles. Use conditions when possible.\n\nExample restrictive trust policy:\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\n        \"AWS\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificTrustedRole\"\n      },\n      \"Action\": \"sts:AssumeRole\",\n      \"Condition\": {\n        \"IpAddress\": {\n          \"aws:SourceIp\": \"1.2.3.0/24\"\n        }\n      }\n    }\n  ]\n}\n```\n\nAdditional controls:\n- **Require MFA**: Require MFA for sensitive role assumptions using `aws:MultiFactorAuthPresent` condition\n- **Use External IDs**: Use external IDs for third-party cross-account role assumptions to prevent confused deputy attacks\n- **IP Address Restrictions**: Implement IP address restrictions in trust policies using `aws:SourceIp` condition when possible.\n- **Session Policies**: Implement session policies to limit permissions even when assuming privileged roles, providing an additional layer of defense\n- **Monitor CloudTrail**: Alert on `AssumeRole` events on privileged roles, especially from unexpected principals\n- **Alert on Patterns**: Alert on unusual assume-role patterns or assumptions from unexpected IP addresses",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/sts/sts-001.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - STS Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-sts-privesc/index.html#stsassumerole"
+      },
+      {
+        "title": "IAM Vulnerable - AssumeRole",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "AWS IAM privilege escalation paths",
+        "url": "https://pswalia2u.medium.com/aws-iam-privilege-escalation-paths-cba36be1aa9e"
+      }
+    ]
+  },
+  "iam-001": {
+    "id": "iam-001",
+    "name": "iam:CreatePolicyVersion",
+    "description": "Anyone with access to `iam:CreatePolicyVersion` can create a new version of an IAM policy. If a user can create a new version of a policy that is already attached to them, they can grant themselves administrative privileges by creating a new policy version with elevated permissions and setting it as the default version. A principal can also leverage this to escalate the permissions of another principal they can access.",
+    "recommendation": "Restrict access to `iam:CreatePolicyVersion` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-001.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamcreatepolicyversion"
+      },
+      {
+        "title": "HackingTheCloud - CreatePolicyVersion Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamcreatepolicyversion"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privilege Escalation in AWS",
+        "url": "https://bishopfox.com/blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "s3cur3.it IAMVulnerable - Part 1",
+        "url": "https://s3cur3.it/home/practicing-aws-security-with-iamvulnerable"
+      }
+    ]
+  },
+  "iam-005": {
+    "id": "iam-005",
+    "name": "iam:PutRolePolicy",
+    "description": "A principal with `iam:PutRolePolicy` can attach inline policies to any role they have this permission on. This permission is frequently exploited by a principal to grant themselves additional privileges. For self-escalation, the role can attach an inline policy to itself with any permissions, including full administrative access. A principal can also leverage this to escalate the permissions of another principal they can access.",
+    "recommendation": "Restrict access to `iam:PutRolePolicy` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it.\n\nUse IAM policy conditions to restrict which roles can have policies attached:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PutRolePolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificRole\"\n}\n```\n\nMonitor use of this sensitive permission using CloudTrail and SIEM detections:\n- Alert on `PutRolePolicy` API calls, especially when the actor and target role are the same (self-escalation)\n- Monitor for policy documents containing broad permissions like `\"Action\": \"*\"`\n- Look for usage anomalies (principals who don't normally use this permission)\n- Review inline policies regularly for overly permissive statements",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-005.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachrolepolicy--stsassumeroleiamcreaterole--iamputuserpolicy--iamputgrouppolicy--iamputrolepolicy"
+      },
+      {
+        "title": "HackingTheCloud - PutRolePolicy Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamputrolepolicy"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 12",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-007": {
+    "id": "iam-007",
+    "name": "iam:PutUserPolicy",
+    "description": "Anyone with access to `iam:PutUserPolicy` can attach inline policies to any user they have this permission on. This permission is frequently exploited by a principal to grant themselves additional privileges. A principal can also leverage this to escalate the permissions of another principal they can access.",
+    "recommendation": "Restrict access to `iam:PutUserPolicy` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-007.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachrolepolicy--stsassumeroleiamcreaterole--iamputuserpolicy--iamputgrouppolicy--iamputrolepolicy"
+      },
+      {
+        "title": "HackingTheCloud - PutUserPolicy Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamputuserpolicy"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 10",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-008": {
+    "id": "iam-008",
+    "name": "iam:AttachUserPolicy",
+    "description": "Anyone with access to `iam:AttachUserPolicy` can attach managed policies to any user they have this permission on. This permission is frequently exploited by a principal to grant themselves additional privileges. A principal can also leverage this to escalate the permissions of another principal they can access.",
+    "recommendation": "Restrict access to `iam:AttachUserPolicy` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-008.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachuserpolicy--iamattachgrouppolicy"
+      },
+      {
+        "title": "HackingTheCloud - AttachUserPolicy Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamattachuserpolicy"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 07",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-009": {
+    "id": "iam-009",
+    "name": "iam:AttachRolePolicy",
+    "description": "Anyone with access to `iam:AttachRolePolicy` can attach managed policies to any role they have this permission on. This permission is frequently exploited by a principal to grant themselves additional privileges. A principal can also leverage this to escalate the permissions of another principal they can access.",
+    "recommendation": "Restrict access to `iam:AttachRolePolicy` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-009.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachrolepolicy--stsassumeroleiamcreaterole--iamputuserpolicy--iamputgrouppolicy--iamputrolepolicy"
+      },
+      {
+        "title": "HackingTheCloud - AttachRolePolicy Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamattachrolepolicy"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 09",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-010": {
+    "id": "iam-010",
+    "name": "iam:AttachGroupPolicy",
+    "description": "Anyone with access to `iam:AttachGroupPolicy` can attach managed policies to any group they have this permission on. This permission is frequently exploited by a principal to grant themselves additional privileges by attaching policies to a group they are a member of. A principal can also leverage this to escalate the permissions of other principals in the same group.",
+    "recommendation": "Restrict access to `iam:AttachGroupPolicy` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-010.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachuserpolicy--iamattachgrouppolicy"
+      },
+      {
+        "title": "HackingTheCloud - AttachGroupPolicy Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamattachgrouppolicy"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 08",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-011": {
+    "id": "iam-011",
+    "name": "iam:PutGroupPolicy",
+    "description": "Anyone with access to `iam:PutGroupPolicy` can attach inline policies to any group they have this permission on. This permission is often abused by one principal to grant additional permissions to themselves by attaching an inline policy to a group they are a member of.",
+    "recommendation": "Restrict access to `iam:PutGroupPolicy` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-011.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachrolepolicy--stsassumeroleiamcreaterole--iamputuserpolicy--iamputgrouppolicy--iamputrolepolicy"
+      },
+      {
+        "title": "HackingTheCloud - PutGroupPolicy Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamputgrouppolicy"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 11",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-013": {
+    "id": "iam-013",
+    "name": "iam:AddUserToGroup",
+    "description": "A principal with `iam:AddUserToGroup` can add any user to any group they have this permission on. By adding themselves to a group with elevated permissions, they can gain access to the policies attached to that group. The level of access gained depends on the permissions of the target group.",
+    "recommendation": "Restrict access to `iam:AddUserToGroup` using the principle of least privilege. Only allow users to add users to groups they are authorized to manage. Very few principals need this permission, so it should be restricted to only the few principals that need it.\n\nUse IAM policy conditions to restrict which groups users can be added to:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:AddUserToGroup\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:group/SpecificGroup\"\n}\n```\n\nMonitor CloudTrail for unusual AddUserToGroup activity, especially adding users to privileged groups.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-013.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "IAM Vulnerable - AddUserToGroup",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamaddusertogroup"
+      },
+      {
+        "title": "HackingTheCloud - AddUserToGroup Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamaddusertogroup"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 13",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-002": {
+    "id": "iam-002",
+    "name": "iam:CreateAccessKey",
+    "description": "Anyone with access to `iam:CreateAccessKey` can create access keys for any user they have this permission on. This permission is often abused by one principal to gain access to another principal and the permissions associated with that principal.",
+    "recommendation": "Restrict access to `iam:CreateAccessKey` using the principle of least privilege. Only allow users to create access keys for themselves or users they are authorized to manage. Very few principals need this permission on anyone other than themselves, so it should be restricted to only the few principals that need it.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-002.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamcreateaccesskey"
+      },
+      {
+        "title": "HackingTheCloud - CreateAccessKey Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamcreateaccesskey"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 04",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "s3cur3.it IAMVulnerable - Part 3",
+        "url": "https://s3cur3.it/home/practicing-aws-security-with-iamvulnerable-part-3"
+      }
+    ]
+  },
+  "iam-004": {
+    "id": "iam-004",
+    "name": "iam:CreateLoginProfile",
+    "description": "Anyone with access to `iam:CreateLoginProfile` can create console login profiles for any user they have this permission on. This permission is often abused by one principal to gain access to another principal and the permissions associated with that principal via the AWS Console.",
+    "recommendation": "Restrict access to `iam:CreateLoginProfile` using the principle of least privilege. Only allow users to create login profiles for users they are authorized to manage. Very few principals need this permission on anyone other than themselves, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-004.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamcreateloginprofile--iamupdateloginprofile"
+      },
+      {
+        "title": "HackingTheCloud - CreateLoginProfile Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamcreateloginprofile"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 05",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "s3cur3.it IAMVulnerable - Part 3",
+        "url": "https://s3cur3.it/home/practicing-aws-security-with-iamvulnerable-part-3"
+      }
+    ]
+  },
+  "iam-006": {
+    "id": "iam-006",
+    "name": "iam:UpdateLoginProfile",
+    "description": "Anyone with access to `iam:UpdateLoginProfile` can change the password of any user they have this permission on. This privilege escalation path requires the user to already have a password set (login profile exists). This permission is often abused by one principal to gain access to another principal and the permissions associated with that principal.",
+    "recommendation": "Restrict access to `iam:UpdateLoginProfile` using the principle of least privilege. Only allow users to update the password of users they are authorized to manage, most commonly, themselves. Very few principals need this permission on all principals, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-006.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamcreateloginprofile--iamupdateloginprofile"
+      },
+      {
+        "title": "HackingTheCloud - UpdateLoginProfile Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamupdateloginprofile"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 06",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "s3cur3.it IAMVulnerable - Part 3",
+        "url": "https://s3cur3.it/home/practicing-aws-security-with-iamvulnerable-part-3"
+      }
+    ]
+  },
+  "iam-012": {
+    "id": "iam-012",
+    "name": "iam:UpdateAssumeRolePolicy",
+    "description": "Anyone with access to `iam:UpdateAssumeRolePolicy` can modify the trust policy of any role they have this permission  on. This permission is often abused by one principal to modify a privileged role's trust policy to allow themselves to assume   it, thereby gaining access to the privileged role's permissions. You might think that you would also need `sts:AssumeRole` permission to exploit this, but if you update the role policy of the target role to trust you explicitly (your full arn, not ACCOUNT_ID:root), then you do not need sts:AssumeRole permission to assume the role.",
+    "recommendation": "Restrict access to `iam:UpdateAssumeRolePolicy` using the principle of least privilege. Very few principals need this permission, so it should be restricted to only the few principals that need it. Monitor use of this sensitive permission using CloudSIEM detections, and look for usage anomalies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-012.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamupdateassumerolepolicy"
+      },
+      {
+        "title": "HackingTheCloud - UpdateAssumeRolePolicy Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iamupdateassumerolepolicy"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 14",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-014": {
+    "id": "iam-014",
+    "name": "iam:AttachRolePolicy + sts:AssumeRole",
+    "description": "This is a variation of `iam:AttachRolePolicy` (iam-009). This variation is needed when you have `iam:AttachRolePolicy` permission on another role (not your own principal). In this scenario, you cannot directly escalate your own privileges, but you can escalate by modifying a different role and then assuming it. This requires both `iam:AttachRolePolicy` on the target role AND `sts:AssumeRole` permission. Critically, the target role must also be configured with a trust policy that explicitly allows your principal to assume it. You attach an administrative policy to the target role, then assume that role to gain the elevated privileges. Even if the target role initially has minimal or no privileges, this combination creates a complete privilege escalation path to administrative access.",
+    "recommendation": "Restrict `iam:AttachRolePolicy` and `sts:AssumeRole` using the principle of least privilege. These permissions should rarely be granted together on the same target role.\n\n**Prevention strategies:**\n\n1. Use IAM policy conditions to restrict which policies can be attached:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:AttachRolePolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:role/SpecificRole\",\n  \"Condition\": {\n    \"ArnNotEquals\": {\n      \"iam:PolicyARN\": [\n        \"arn:aws:iam::aws:policy/AdministratorAccess\",\n        \"arn:aws:iam::aws:policy/PowerUserAccess\"\n      ]\n    }\n  }\n}\n```\n\n2. Implement Service Control Policies (SCPs) to prevent attachment of highly privileged managed policies\n\n3. Use IAM permissions boundaries to limit the maximum permissions a role can have, even if admin policies are attached\n\n4. Separate the permissions - avoid granting both `iam:AttachRolePolicy` and `sts:AssumeRole` to the same principal for the same role\n\n5. Require MFA for both policy attachment operations and role assumption\n\n**Detection strategies:**\n\nMonitor CloudTrail for the following event patterns:\n- `AttachRolePolicy` API calls, especially when followed by `AssumeRole` on the same resource within a short time window\n- Attachment of AWS-managed policies like `AdministratorAccess` or `PowerUserAccess` to roles\n- Role assumption events (`AssumeRole`) that follow policy modification events\n\nSet up CloudWatch alarms for unexpected changes to role policies and investigate any modifications to role permissions.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-014.yaml"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Methods",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "Pathfinding Labs - IAM AttachRolePolicy + AssumeRole Scenario",
+        "url": "https://github.com/WithSecureLabs/pathfinding-labs"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachrolepolicy--stsassumeroleiamcreaterole--iamputuserpolicy--iamputgrouppolicy--iamputrolepolicy"
+      }
+    ]
+  },
+  "iam-015": {
+    "id": "iam-015",
+    "name": "iam:AttachUserPolicy + iam:CreateAccessKey",
+    "description": "This is a variation of `iam:AttachUserPolicy` (iam-008). This variation is needed when you have `iam:AttachUserPolicy` permission on another user (not your own principal). In this scenario, you cannot directly escalate your own privileges, but you can escalate by modifying a different user and then authenticating as that user. Since the target is a user (not a role), you need `iam:CreateAccessKey` to create credentials for authentication, rather than using `sts:AssumeRole`. You attach an administrative policy (such as AdministratorAccess) to the target user, create new access keys for that user, and then authenticate using those credentials to gain the elevated privileges. The target user may initially have minimal or no permissions, but you control which policy is attached, making administrative access a deterministic outcome.",
+    "recommendation": "Restrict `iam:AttachUserPolicy` and `iam:CreateAccessKey` using the principle of least privilege. These permissions should rarely be granted together on the same target user, as this combination creates a direct privilege escalation path.\n\n**Prevention strategies:**\n\n1. Use IAM policy conditions to restrict which policies can be attached:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:AttachUserPolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:user/SpecificUser\",\n  \"Condition\": {\n    \"ArnNotEquals\": {\n      \"iam:PolicyARN\": [\n        \"arn:aws:iam::aws:policy/AdministratorAccess\",\n        \"arn:aws:iam::aws:policy/IAMFullAccess\"\n      ]\n    }\n  }\n}\n```\n\n2. Restrict `iam:CreateAccessKey` to prevent cross-user access key creation:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:CreateAccessKey\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:user/${aws:username}\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:UserName\": \"${aws:username}\"\n    }\n  }\n}\n```\n\n3. Implement Service Control Policies (SCPs) to prevent attachment of highly privileged managed policies\n\n4. Use IAM permissions boundaries to limit the maximum permissions a user can have, even if admin policies are attached\n\n5. Separate the permissions - avoid granting both `iam:AttachUserPolicy` and `iam:CreateAccessKey` to the same principal for other users\n\n6. Require MFA for sensitive policy attachment operations and access key creation\n\n**Detection strategies:**\n\nMonitor CloudTrail for the following event patterns:\n- `AttachUserPolicy` API calls where the calling principal differs from the target user, especially when administrative policies are attached\n- `CreateAccessKey` API calls where the calling principal differs from the target user\n- Sequential occurrences of `AttachUserPolicy` followed by `CreateAccessKey` on the same user within a short time window\n- Attachment of AWS-managed policies like `AdministratorAccess` or `IAMFullAccess` to users\n- Access key creation events that follow policy modification events\n\nSet up CloudWatch alarms for unexpected changes to user policies and creation of access keys by non-self principals. Investigate any modifications to user permissions combined with access key creation.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-015.yaml"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation – Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Methods (GitHub Repository)",
+        "url": "https://github.com/RhinoSecurityLabs/AWS-IAM-Privilege-Escalation"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachuserpolicy--iamattachgrouppolicy"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Techniques - Hacking The Cloud",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/"
+      },
+      {
+        "title": "Investigating Privilege Escalation Methods in AWS (Bishop Fox)",
+        "url": "https://bishopfox.com/blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "IAM Vulnerable - AWS IAM Privilege Escalation Playground",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      }
+    ]
+  },
+  "iam-016": {
+    "id": "iam-016",
+    "name": "iam:CreatePolicyVersion + sts:AssumeRole",
+    "description": "This is a variation of `iam:CreatePolicyVersion` (iam-001). This variation is needed when you have `iam:CreatePolicyVersion` permission on a customer-managed policy that is attached to another role (not your own principal). In this scenario, you cannot directly escalate your own privileges, but you can escalate by modifying a policy attached to a different role and then assuming that role. This requires both `iam:CreatePolicyVersion` on a customer-managed policy AND `sts:AssumeRole` permission on a role that has that policy attached. Critically, the target role must also be configured with a trust policy that explicitly allows your principal to assume it. You create a new policy version with administrative permissions (setting it as default), then assume the role that has this policy attached to gain the elevated privileges. This exploits AWS's policy versioning feature where new versions take effect immediately for all principals that have the policy attached.",
+    "recommendation": "This attack path requires multiple controls to prevent effectively:\n\n**1. Restrict `iam:CreatePolicyVersion` permission:**\n- Very few principals need this permission. Restrict it to only authorized IAM administrators.\n- Use resource-level restrictions to limit which policies can be modified:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:CreatePolicyVersion\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:policy/AllowedPolicy*\"\n}\n```\n\n**2. Restrict `sts:AssumeRole` permission:**\n- Carefully audit IAM role trust policies to ensure they follow the principle of least privilege.\n- Only allow trusted principals to assume sensitive roles.\n- Consider requiring MFA for sensitive role assumptions:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Principal\": {\"AWS\": \"arn:aws:iam::ACCOUNT_ID:user/TrustedUser\"},\n  \"Action\": \"sts:AssumeRole\",\n  \"Condition\": {\"Bool\": {\"aws:MultiFactorAuthPresent\": \"true\"}}\n}\n```\n\n**3. Monitoring and Detection:**\n- Alert on `CreatePolicyVersion` events in CloudTrail, especially with `--set-as-default` flag\n- Monitor for `AssumeRole` events on privileged roles, especially shortly after policy version changes\n- Use AWS Config rules to detect roles with administrative permissions that can be assumed by users\n- Implement anomaly detection for unusual assume-role patterns or assumptions from unexpected IP addresses\n\n**4. Additional Controls:**\n- Use IAM Access Analyzer to regularly audit role trust policies for overly permissive trust relationships\n- Implement service control policies (SCPs) to restrict policy version creation at the organizational level\n- Consider using permission boundaries to limit the maximum permissions that can be granted through policy modifications",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-016.yaml"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Methods",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Techniques - Hacking the Cloud",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamcreatepolicyversion"
+      },
+      {
+        "title": "Investigating Privilege Escalation Methods in AWS",
+        "url": "https://bishopfox.com/blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-017": {
+    "id": "iam-017",
+    "name": "iam:PutRolePolicy + sts:AssumeRole",
+    "description": "This is a variation of `iam:PutRolePolicy` (iam-005). This variation is needed when you have `iam:PutRolePolicy` permission on another role (not your own principal). In this scenario, you cannot directly escalate your own privileges, but you can escalate by modifying a different role and then assuming it. This requires both `iam:PutRolePolicy` on the target role AND `sts:AssumeRole` permission. Critically, the target role must also be configured with a trust policy that explicitly allows your principal to assume it. You add an inline policy with administrative permissions directly to the target role, then assume that role to gain the elevated privileges. Inline policies are embedded directly in IAM roles and are often overlooked during security reviews because they are not visible as standalone policy objects, making this privilege escalation technique less visible than managed policy attachments.",
+    "recommendation": "To prevent this privilege escalation path:\n\n**1. Restrict inline policy management permissions:**\nLimit `iam:PutRolePolicy`, `iam:PutUserPolicy`, and `iam:PutGroupPolicy` to only trusted administrators. These permissions allow direct modification of principal permissions without the visibility of managed policies.\n\n**2. Implement least privilege for role assumption:**\nOnly grant `sts:AssumeRole` permission to principals that have a legitimate business need to assume specific roles. Use resource-level restrictions to limit which roles can be assumed:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"sts:AssumeRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificAllowedRole\"\n}\n```\n\n**3. Use SCPs to prevent inline policy creation:**\nDeploy Service Control Policies (SCPs) that deny `iam:Put*Policy` actions for sensitive roles, even if IAM permissions allow it:\n```json\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Deny\",\n      \"Action\": [\n        \"iam:PutRolePolicy\",\n        \"iam:PutUserPolicy\",\n        \"iam:PutGroupPolicy\"\n      ],\n      \"Resource\": [\n        \"arn:aws:iam::*:role/SensitiveRole*\",\n        \"arn:aws:iam::*:user/PrivilegedUser*\"\n      ]\n    }\n  ]\n}\n```\n\n**4. Monitor inline policy changes:**\nConfigure AWS CloudTrail alerts for `PutRolePolicy`, `PutUserPolicy`, and `PutGroupPolicy` API calls. These are high-risk actions that should be rare and closely monitored.\n\n**5. Prefer managed policies over inline policies:**\nManaged policies are more visible in security reviews and easier to audit. Consider blocking inline policy creation entirely for production environments.\n\n**6. Implement permission boundaries:**\nUse IAM permission boundaries on roles to set the maximum permissions that can be granted, even through inline policies.\n\n**7. Regular audits:**\nPeriodically audit all roles for inline policies, especially those with sensitive trust policies. Inline policies are less visible than managed policies and may be overlooked.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-017.yaml"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "AWS-IAM-Privilege-Escalation - Method 12: Creating/updating an inline policy for a role",
+        "url": "https://github.com/RhinoSecurityLabs/AWS-IAM-Privilege-Escalation"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachrolepolicy--stsassumeroleiamcreaterole--iamputuserpolicy--iamputgrouppolicy--iamputrolepolicy"
+      },
+      {
+        "title": "IAM Vulnerable - Privesc12 (IAM-PutRolePolicy)",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Techniques - Hacking the Cloud",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/"
+      },
+      {
+        "title": "Investigating Privilege Escalation Methods in AWS",
+        "url": "https://bishopfox.com/blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "iam-018": {
+    "id": "iam-018",
+    "name": "iam:PutUserPolicy + iam:CreateAccessKey",
+    "description": "This is a variation of `iam:PutUserPolicy` (iam-007). This variation is needed when you have `iam:PutUserPolicy` permission on another user (not your own principal). In this scenario, you cannot directly escalate your own privileges, but you can escalate by modifying a different user and then authenticating as that user. Since the target is a user (not a role), you need `iam:CreateAccessKey` to create credentials for authentication, rather than using `sts:AssumeRole`. You add an inline policy with administrative permissions directly to the target user, create new access keys for that user, and then authenticate using those credentials to gain the elevated privileges. Unlike managed policy attachment, inline policies are embedded directly in the user object, making them less visible in some security reviews and IAM policy management tools.",
+    "recommendation": "Restrict `iam:PutUserPolicy` and `iam:CreateAccessKey` using the principle of least privilege. These permissions should rarely be granted together on the same target user, as this combination creates a direct privilege escalation path.\n\n**Prevention strategies:**\n\n1. Restrict `iam:PutUserPolicy` to prevent cross-user inline policy modification:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PutUserPolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:user/${aws:username}\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:UserName\": \"${aws:username}\"\n    }\n  }\n}\n```\n\n2. Restrict `iam:CreateAccessKey` to prevent cross-user access key creation:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:CreateAccessKey\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:user/${aws:username}\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:UserName\": \"${aws:username}\"\n    }\n  }\n}\n```\n\n3. Use IAM permissions boundaries to limit the maximum permissions a user can have, even if administrative inline policies are added\n\n4. Separate the permissions - avoid granting both `iam:PutUserPolicy` and `iam:CreateAccessKey` to the same principal for other users\n\n5. Require MFA for sensitive inline policy operations and access key creation\n\n6. Implement regular audits of inline policies, as they can be less visible than managed policies in standard IAM reviews\n\n7. Use Service Control Policies (SCPs) to prevent the addition of overly permissive inline policies\n\n**Detection strategies:**\n\nMonitor CloudTrail for the following event patterns:\n- `PutUserPolicy` API calls where the calling principal differs from the target user\n- `CreateAccessKey` API calls where the calling principal differs from the target user\n- Sequential occurrences of `PutUserPolicy` followed by `CreateAccessKey` on the same user within a short time window\n- `PutUserPolicy` events with policy documents containing broad permissions (e.g., `\"Action\": \"*\"` or `\"Action\": \"iam:*\"`)\n- Access key creation events that follow inline policy modification events\n\nSet up CloudWatch alarms for unexpected changes to inline user policies and creation of access keys by non-self principals. Investigate any modifications to user inline policies combined with access key creation. Consider implementing automated responses to roll back suspicious inline policy changes.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-018.yaml"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation – Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Methods (GitHub Repository)",
+        "url": "https://github.com/RhinoSecurityLabs/AWS-IAM-Privilege-Escalation"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamattachrolepolicy--stsassumeroleiamcreaterole--iamputuserpolicy--iamputgrouppolicy--iamputrolepolicy"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Techniques - Hacking The Cloud",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/"
+      },
+      {
+        "title": "Investigating Privilege Escalation Methods in AWS (Bishop Fox)",
+        "url": "https://bishopfox.com/blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "IAM Vulnerable - AWS IAM Privilege Escalation Playground",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      }
+    ]
+  },
+  "iam-019": {
+    "id": "iam-019",
+    "name": "iam:AttachRolePolicy + iam:UpdateAssumeRolePolicy",
+    "description": "A principal with `iam:AttachRolePolicy` and `iam:UpdateAssumeRolePolicy` can achieve privilege escalation by modifying an existing IAM role. The attacker first uses `iam:AttachRolePolicy` to attach an administrative managed policy to a target role, then uses `iam:UpdateAssumeRolePolicy` to modify the role's trust policy to allow the attacker to assume it. Once the trust policy is updated, the attacker can assume the role using `sts:AssumeRole` to gain the elevated privileges. A key aspect of this attack is that the attacker does not need pre-existing `sts:AssumeRole` permission - being explicitly named in the trust policy grants the ability to assume the role from AWS's perspective, as trust policies grant permission from the role's side rather than requiring it on the principal's side.",
+    "recommendation": "Restrict `iam:AttachRolePolicy` and `iam:UpdateAssumeRolePolicy` using the principle of least privilege. These permissions should rarely be granted together on the same target role, as this combination creates a direct privilege escalation path.\n\n**Prevention strategies:**\n\n1. Restrict `iam:AttachRolePolicy` to limit which policies can be attached and to which roles:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:AttachRolePolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:role/SpecificRole\",\n  \"Condition\": {\n    \"ArnEquals\": {\n      \"iam:PolicyArn\": [\n        \"arn:aws:iam::ACCOUNT:policy/AllowedPolicy1\",\n        \"arn:aws:iam::ACCOUNT:policy/AllowedPolicy2\"\n      ]\n    }\n  }\n}\n```\n\n2. Restrict `iam:UpdateAssumeRolePolicy` to prevent arbitrary trust policy modifications:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:UpdateAssumeRolePolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:role/SpecificRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"aws:RequestedRegion\": \"us-east-1\"\n    }\n  }\n}\n```\n\n3. Use IAM permissions boundaries to limit the maximum permissions a role can have, even if administrative policies are attached\n\n4. Separate the permissions - avoid granting both `iam:AttachRolePolicy` and `iam:UpdateAssumeRolePolicy` to the same principal for the same target role\n\n5. Require MFA for sensitive role policy attachment and trust policy modification operations\n\n6. Use AWS Config rules to detect and alert on role policy attachments and trust policy changes\n\n7. Use Service Control Policies (SCPs) to prevent the attachment of overly permissive managed policies or to restrict trust policy modifications\n\n**Detection strategies:**\n\nMonitor CloudTrail for the following event patterns:\n- `AttachRolePolicy` API calls, especially when attaching AWS-managed admin policies like AdministratorAccess\n- `UpdateAssumeRolePolicy` API calls that add new principals to role trust policies\n- Sequential occurrences of `AttachRolePolicy` followed by `UpdateAssumeRolePolicy` on the same role within a short time window\n- `AssumeRole` API calls immediately following trust policy updates\n- `UpdateAssumeRolePolicy` events where new principals are added to the trust policy\n\nSet up CloudWatch alarms for unexpected changes to role policies and trust policies. Investigate any role policy attachments combined with trust policy modifications. Consider implementing automated responses to roll back suspicious policy changes or to quarantine affected roles.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-019.yaml"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamupdateassumerolepolicy"
+      }
+    ]
+  },
+  "iam-020": {
+    "id": "iam-020",
+    "name": "iam:CreatePolicyVersion + iam:UpdateAssumeRolePolicy",
+    "description": "This is a variation of `iam:CreatePolicyVersion` (iam-001). This variation is needed when you have `iam:CreatePolicyVersion` permission on a customer-managed policy that is attached to a different role (not your own principal). In this scenario, you cannot directly escalate your own privileges by modifying the policy, but you can escalate by modifying the policy attached to the target role and then assuming that role. This requires both `iam:CreatePolicyVersion` on the customer-managed policy AND `iam:UpdateAssumeRolePolicy` on the target role. You create a new policy version with administrative permissions (which automatically becomes the default), update the target role's trust policy to allow your principal to assume it, then assume the role to gain the elevated privileges. Critically, you do not need `sts:AssumeRole` permission beforehand - when a principal is explicitly named in a role's trust policy, AWS allows that principal to assume the role regardless of whether they have separate `sts:AssumeRole` permission.",
+    "recommendation": "Restrict `iam:CreatePolicyVersion` and `iam:UpdateAssumeRolePolicy` using the principle of least privilege. These permissions are highly sensitive and should rarely be granted together.\n\n**Prevention strategies:**\n\n1. Limit `iam:CreatePolicyVersion` to only administrative users who need to manage policies:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:CreatePolicyVersion\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:policy/SpecificPolicy\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"aws:RequestedRegion\": \"us-east-1\"\n    }\n  }\n}\n```\n\n2. Restrict `iam:UpdateAssumeRolePolicy` to prevent unauthorized trust policy modifications:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:UpdateAssumeRolePolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:role/SpecificRole\",\n  \"Condition\": {\n    \"StringNotLike\": {\n      \"iam:PolicyDocument\": \"*arn:aws:iam::*:role/*\"\n    }\n  }\n}\n```\n\n3. Use Service Control Policies (SCPs) to prevent modification of critical policies and trust relationships across the organization\n\n4. Implement IAM permissions boundaries to limit the maximum permissions a role can have\n\n5. Separate the permissions - avoid granting both `iam:CreatePolicyVersion` and `iam:UpdateAssumeRolePolicy` to the same principal\n\n6. Require MFA for policy version creation and trust policy modification operations\n\n7. Consider using AWS IAM Access Analyzer to continuously monitor trust policies for unexpected principals\n\n**Detection strategies:**\n\nMonitor CloudTrail for the following event patterns:\n- `CreatePolicyVersion` API calls, especially with the `--set-as-default` flag\n- `UpdateAssumeRolePolicy` API calls that add new principals to trust policies\n- Sequential occurrences of `CreatePolicyVersion` followed by `UpdateAssumeRolePolicy` within a short time window\n- `AssumeRole` events that follow policy or trust policy modification events\n- Creation of policy versions that grant overly broad permissions (e.g., `Action: \"*\"` or administrative managed policies)\n\nSet up CloudWatch alarms for unexpected changes to customer-managed policies and role trust policies. Investigate any modifications that broaden trust relationships or elevate permissions.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-020.yaml"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation Methods",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "Hacking The Cloud - IAM Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamcreatepolicyversion"
+      }
+    ]
+  },
+  "iam-021": {
+    "id": "iam-021",
+    "name": "iam:PutRolePolicy + iam:UpdateAssumeRolePolicy",
+    "description": "A principal with `iam:PutRolePolicy` and `iam:UpdateAssumeRolePolicy` can achieve privilege escalation by first adding an inline policy with administrative permissions to a target role, then modifying that role's trust policy to allow the attacker to assume it. The key insight is that when a principal is explicitly named in a role's trust policy, that principal can assume the role without needing separate `sts:AssumeRole` permissions - the trust policy itself grants this capability. This attack is often overlooked because each permission appears innocuous when evaluated separately: `iam:PutRolePolicy` seems like a reasonable permission for managing role permissions, and `iam:UpdateAssumeRolePolicy` seems reasonable for managing trust relationships. However, when combined, they create a complete privilege escalation path.",
+    "recommendation": "Restrict `iam:PutRolePolicy` and `iam:UpdateAssumeRolePolicy` using the principle of least privilege. These permissions should rarely be granted together on the same target role, as this combination creates a direct privilege escalation path.\n\n**Prevention strategies:**\n\n1. Restrict `iam:PutRolePolicy` to prevent inline policy modification on sensitive roles:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PutRolePolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:role/non-sensitive-prefix-*\",\n  \"Condition\": {\n    \"StringNotLike\": {\n      \"iam:RoleName\": [\"admin-*\", \"privileged-*\"]\n    }\n  }\n}\n```\n\n2. Restrict `iam:UpdateAssumeRolePolicy` to prevent trust policy modification on sensitive roles:\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:UpdateAssumeRolePolicy\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT:role/non-sensitive-prefix-*\",\n  \"Condition\": {\n    \"StringNotLike\": {\n      \"iam:RoleName\": [\"admin-*\", \"privileged-*\"]\n    }\n  }\n}\n```\n\n3. Use IAM permissions boundaries to limit the maximum permissions a role can have, even if administrative inline policies are added\n\n4. Separate the permissions - avoid granting both `iam:PutRolePolicy` and `iam:UpdateAssumeRolePolicy` to the same principal for the same target roles\n\n5. Require MFA for sensitive trust policy modifications and inline policy operations\n\n6. Implement regular audits of role trust policies and inline policies, as both can be less visible than managed policies in standard IAM reviews\n\n7. Use Service Control Policies (SCPs) to prevent the addition of overly permissive inline policies or trust policy modifications on critical roles\n\n8. Implement deny policies that explicitly block modification of trust policies or inline policies on administrative or critical roles\n\n**Detection strategies:**\n\nMonitor CloudTrail for the following event patterns:\n- `PutRolePolicy` API calls with policy documents containing broad permissions (e.g., `\"Action\": \"*\"` or `\"Action\": \"iam:*\"`)\n- `UpdateAssumeRolePolicy` API calls that add new principals to trust policies\n- Sequential occurrences of `PutRolePolicy` followed by `UpdateAssumeRolePolicy` on the same role within a short time window\n- `AssumeRole` API calls immediately following `UpdateAssumeRolePolicy` events\n- Trust policy modifications that add specific principal ARNs (as opposed to service principals like `ec2.amazonaws.com`)\n\nSet up CloudWatch alarms for unexpected changes to role trust policies and inline role policies. Investigate any trust policy modifications combined with inline policy additions. Consider implementing automated responses to roll back suspicious changes to critical role trust policies or inline policies.",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/iam/iam-021.yaml"
+      },
+      {
+        "title": "HackTricks - AWS - IAM Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-iam-privesc/index.html#iamupdateassumerolepolicy"
+      }
+    ]
+  },
+  "lambda-001": {
+    "id": "lambda-001",
+    "name": "iam:PassRole + lambda:CreateFunction + lambda:InvokeFunction",
+    "description": "A principal with `iam:PassRole`, `lambda:CreateFunction`, and `lambda:InvokeFunction` can create a new Lambda function and attach an existing IAM Role to it. When the function is invoked, the code executes with the permissions of the attached role. The level of access gained depends on the permissions of the available roles.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a Lambda function need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificLambdaRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"lambda.amazonaws.com\"\n    }\n  }\n}\n```\n\n\n- Monitor CloudTrail for unusual Lambda function creation followed by immediate invocation\n- Monitor CloudTrail for Lambda function creation by principals who do not usually create functions\n- Monitor CloudTrail for roles being passed to Lambda that haven't been used before\n- Monitor and alert on Lambda function creation with privileged roles\n- Regularly audit Lambda functions for excessive IAM permissions\n- Regularly audit all IAM roles that trust the Lambda service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/lambda/lambda-001.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackingTheCloud - PassRole + Lambda CreateFunction + InvokeFunction Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iampassrole-lambdacreatefunction-lambdainvokefunction"
+      },
+      {
+        "title": "HackTricks - AWS - Lambda Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-lambda-privesc/index.html#iampassrole-lambdacreatefunction-lambdainvokefunction--lambdainvokefunctionurl"
+      },
+      {
+        "title": "IAM Vulnerable - PassExistingRoleToNewLambdaThenInvoke",
+        "url": "https://github.com/BishopFox/iam-vulnerable/blob/main/modules/free-resources/privesc-paths/privesc15-PassExistingRoleToNewLambdaThenInvoke.tf"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 15",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "lambda-002": {
+    "id": "lambda-002",
+    "name": "iam:PassRole + lambda:CreateFunction + lambda:CreateEventSourceMapping",
+    "description": "A principal with `iam:PassRole`, `lambda:CreateFunction`, and `lambda:CreateEventSourceMapping` can create a Lambda function with a privileged role and configure it to be automatically triggered by an event source (such as DynamoDB streams, Kinesis, or SQS). This allows the attacker to execute code with elevated privileges without manually invoking the function.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a Lambda function need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificLambdaRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"lambda.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual Lambda function creation followed by immediate execution via event source mappings\n- Monitor CloudTrail for Lambda function creation by principals who do not usually create functions\n- Monitor CloudTrail for roles being passed to Lambda that haven't been used before\n- Monitor and alert on Lambda function creation with privileged roles\n- Regularly audit Lambda functions for excessive IAM permissions\n- Regularly audit all IAM roles that trust the Lambda service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/lambda/lambda-002.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - Lambda Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-lambda-privesc/index.html#iampassrole-lambdacreatefunction-lambdacreateeventsourcemapping"
+      },
+      {
+        "title": "IAM Vulnerable - Lambda PassRole with Trigger",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 16",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "lambda-006": {
+    "id": "lambda-006",
+    "name": "iam:PassRole + lambda:CreateFunction + lambda:AddPermission",
+    "description": "A principal with `iam:PassRole`, `lambda:CreateFunction`, and `lambda:AddPermission` can create a new Lambda function with a privileged execution role and grant themselves permission to invoke it via the resource-based policy. The attacker does not need `lambda:InvokeFunction` as an IAM permission because `lambda:AddPermission` grants invocation rights through the function's resource-based policy. This bypasses IAM permission restrictions and allows the attacker to execute malicious code under the privileged role's credentials, making this attack more resilient than paths that require `lambda:InvokeFunction` in the starting principal's IAM policies.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a Lambda function need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificLambdaRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"lambda.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual Lambda function creation followed by immediate invocation via resource-based policy\n- Monitor CloudTrail for Lambda function creation by principals who do not usually create functions\n- Monitor CloudTrail for roles being passed to Lambda that haven't been used before\n- Monitor and alert on Lambda function creation with privileged roles\n- Regularly audit Lambda functions for excessive IAM permissions\n- Regularly audit all IAM roles that trust the Lambda service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/lambda/lambda-006.yaml"
+      },
+      {
+        "title": "AWS IAM Privilege Escalation – Methods and Mitigation (Original Research on Lambda PassRole paths)",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS Lambda Privilege Escalation",
+        "url": "https://cloud.hacktricks.wiki/pentesting-cloud/aws-security/aws-privilege-escalation/aws-lambda-privesc/"
+      },
+      {
+        "title": "Privilege Escalation w/ Cross Account Lambda Invocation (Documents cross-account variant using AddPermission)",
+        "url": "https://blog.the1ntern.net/aws/privesc/xacclambdainvoke/"
+      }
+    ]
+  },
+  "ec2-001": {
+    "id": "ec2-001",
+    "name": "iam:PassRole + ec2:RunInstances",
+    "description": "A principal with `iam:PassRole` and `ec2:RunInstances` permissions can launch a new EC2 instance and attach an existing IAM Role to it. By accessing this new instance (e.g., via User Data or SSM), the attacker can obtain the credentials of the passed role. The level of access gained depends on the permissions of the available roles.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does an EC2 instance need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificEC2Role\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"ec2.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual EC2 instance creation followed by immediate access\n- Monitor CloudTrail for EC2 instance launches by principals who do not usually create instances\n- Monitor CloudTrail for roles being passed to EC2 that haven't been used before\n- Monitor and alert on EC2 instance creation with privileged roles\n- Regularly audit EC2 instances for excessive IAM permissions\n- Regularly audit all IAM roles that trust the EC2 service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/ec2/ec2-001.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackingTheCloud - PassRole + EC2 RunInstances Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iampassrole-ec2runinstances"
+      },
+      {
+        "title": "IAM Vulnerable - CreateEC2WithExistingIP",
+        "url": "https://github.com/BishopFox/iam-vulnerable/blob/main/modules/free-resources/privesc-paths/privesc3-CreateEC2WithExistingIP.tf"
+      },
+      {
+        "title": "HackTricks - AWS - EC2 Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-ec2-privesc/index.html#iampassrole-ec2runinstances"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 03",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "s3cur3.it IAMVulnerable - Part 2",
+        "url": "https://s3cur3.it/home/practicing-aws-security-with-iamvulnerable-part-2"
+      }
+    ]
+  },
+  "ec2-003": {
+    "id": "ec2-003",
+    "name": "iam:PassRole + ec2:RequestSpotInstances",
+    "description": "A principal with `iam:PassRole` and `ec2:RequestSpotInstances` permissions can escalate privileges by requesting an EC2 Spot Instance with a privileged IAM instance profile. The Spot Instance launches with the privileged role's credentials, which can then be used to execute commands (via user-data scripts) that grant additional permissions to the starting principal. This technique is functionally identical to the standard `ec2:RunInstances` privilege escalation path, but uses Spot Instances instead. Security teams must understand that restricting `ec2:RunInstances` alone is insufficient - they must also restrict `ec2:RequestSpotInstances` to prevent the same attack vector. EC2 Spot Instances are spare compute capacity available at significantly discounted rates (up to 90% off On-Demand prices), making them particularly attractive for attackers executing privilege escalation while minimizing costs.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does an EC2 Spot Instance need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificEC2Role\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"ec2.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Apply the same security controls to `ec2:RequestSpotInstances` as you would to `ec2:RunInstances` - both provide equivalent privilege escalation paths\n- Monitor CloudTrail for unusual EC2 Spot Instance requests followed by immediate access\n- Monitor CloudTrail for Spot Instance launches by principals who do not usually create instances\n- Monitor CloudTrail for roles being passed to EC2 Spot Instances that haven't been used before\n- Monitor and alert on EC2 Spot Instance creation with privileged roles\n- Regularly audit EC2 instances (including Spot Instances) for excessive IAM permissions\n- Regularly audit all IAM roles that trust the EC2 service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/ec2/ec2-003.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods - Rhino Security Labs",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackTricks - AWS - EC2 Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-ec2-privesc/index.html#ec2requestspotinstancesiampassrole"
+      }
+    ]
+  },
+  "ecs-004": {
+    "id": "ecs-004",
+    "name": "iam:PassRole + ecs:RegisterTaskDefinition + ecs:RunTask",
+    "description": "A principal with `iam:PassRole`, `ecs:RegisterTaskDefinition`, and `ecs:RunTask` can create a new ECS task definition and attach an existing IAM role to it. When the task is run on Fargate or EC2, the code executes with the permissions of the attached role. The level of access gained depends on the permissions of the available roles.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does an ECS task need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificECSRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"ecs-tasks.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual ECS task definition registration followed by immediate task execution\n- Monitor CloudTrail for ECS task execution by principals who do not usually run tasks\n- Monitor CloudTrail for roles being passed to ECS that haven't been used before\n- Monitor and alert on ECS task execution with privileged roles\n- Regularly audit ECS tasks for excessive IAM permissions\n- Regularly audit all IAM roles that trust the ECS service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/ecs/ecs-004.yaml"
+      },
+      {
+        "title": "Weaponizing AWS ECS Task Definitions to Steal Credentials From Running Containers",
+        "url": "https://rhinosecuritylabs.com/aws/weaponizing-ecs-task-definitions-steal-credentials-running-containers/"
+      },
+      {
+        "title": "Auditing iam:PassRole: A Problematic Privilege Escalation Permission",
+        "url": "https://www.tenable.com/blog/auditing-iampassrole-a-problematic-privilege-escalation-permission"
+      },
+      {
+        "title": "HackTricks - AWS - ECS Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-ecs-privesc/index.html#iampassrole-ecsregistertaskdefinition-ecsruntask"
+      }
+    ]
+  },
+  "cloudformation-001": {
+    "id": "cloudformation-001",
+    "name": "iam:PassRole + cloudformation:CreateStack",
+    "description": "A principal with `iam:PassRole` and `cloudformation:CreateStack` can launch a CloudFormation template that creates AWS resources. The template executes with the permissions of the passed IAM role. This allows creation of resources controlled by the attacker, such as IAM users, Lambda functions, or EC2 instances. The level of access gained depends on the permissions of the available roles.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a CloudFormation stack need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificCloudFormationRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"cloudformation.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual CloudFormation stack creation followed by immediate resource creation\n- Monitor CloudTrail for stack creation by principals who do not usually create stacks\n- Monitor CloudTrail for roles being passed to CloudFormation that haven't been used before\n- Monitor and alert on CloudFormation stack creation with privileged roles\n- Regularly audit CloudFormation stacks for excessive IAM permissions\n- Regularly audit all IAM roles that trust the CloudFormation service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/cloudformation/cloudformation-001.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "HackingTheCloud - PassRole + CloudFormation CreateStack Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iampassrole-cloudformationcreatestack"
+      },
+      {
+        "title": "IAM Vulnerable - PassExistingRoleToCloudFormation",
+        "url": "https://github.com/BishopFox/iam-vulnerable/blob/main/modules/free-resources/privesc-paths/privesc20-PassExistingRoleToCloudFormation.tf"
+      },
+      {
+        "title": "HackTricks - AWS - Cloudformation Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-cloudformation-privesc/index.html#iampassrole-cloudformationcreatestack"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 20",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      }
+    ]
+  },
+  "glue-001": {
+    "id": "glue-001",
+    "name": "iam:PassRole + glue:CreateDevEndpoint",
+    "description": "A principal with `iam:PassRole` and `glue:CreateDevEndpoint` can create a new Glue development endpoint and attach an existing IAM role to it. Glue dev endpoints provide SSH/Zeppelin notebook access where arbitrary code can be executed with the permissions of the attached role. The level of access gained depends on the permissions of the available roles.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a Glue dev endpoint need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificGlueRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"glue.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual Glue dev endpoint creation followed by immediate access\n- Monitor CloudTrail for dev endpoint creation by principals who do not usually create endpoints\n- Monitor CloudTrail for roles being passed to Glue that haven't been used before\n- Monitor and alert on Glue dev endpoint creation with privileged roles\n- Regularly audit Glue dev endpoints for excessive IAM permissions\n- Regularly audit all IAM roles that trust the Glue service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/glue/glue-001.yaml"
+      },
+      {
+        "title": "Well, That Escalated Quickly: How Abusing AWS API Can Lead to Admin Access",
+        "url": "https://know.bishopfox.com/research/privilege-escalation-in-aws"
+      },
+      {
+        "title": "HackingTheCloud - PassRole + Glue CreateDevEndpoint Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iampassrole-gluecreatedevendpoint"
+      },
+      {
+        "title": "IAM Vulnerable - Glue CreateDevEndpoint",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "Well, That Escalated Quickly - Privesc 18",
+        "url": "https://labs.bishopfox.com/tech-blog/privilege-escalation-in-aws"
+      },
+      {
+        "title": "HackTricks - AWS - Glue Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-glue-privesc/index.html#iampassrole-gluecreatedevendpoint-gluegetdevendpoint--gluegetdevendpoints"
+      }
+    ]
+  },
+  "glue-003": {
+    "id": "glue-003",
+    "name": "iam:PassRole + glue:CreateJob + glue:StartJobRun",
+    "description": "A principal with `iam:PassRole`, `glue:CreateJob`, and `glue:StartJobRun` can create an AWS Glue job with a privileged IAM role and execute Python code that modifies IAM permissions. AWS Glue jobs are serverless ETL (Extract, Transform, Load) workloads that run Python or Scala scripts in a managed environment. When creating a Glue job, an IAM role must be assigned that grants permissions to the job's execution environment. If an attacker can pass a privileged role to a Glue job and control the job's code (via S3 script location or inline commands), they can execute arbitrary Python code with administrative permissions to attach policies, create access keys, or perform other IAM modifications. This is a cost-effective attack method (~$0.44/DPU-hour with 0.0625 DPU minimum for Python shell jobs) that executes quickly (1-2 minutes) and is more practical than using Glue development endpoints (~$2.20/hour). The attacker creates a job with malicious Python code, passes an administrative role during job creation, manually starts the job execution, and the job modifies IAM permissions to grant the starting principal administrative access.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a Glue job need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificGlueRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"glue.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual Glue job creation followed by immediate execution\n- Monitor CloudTrail for Glue job creation by principals who do not usually create jobs\n- Monitor CloudTrail for roles being passed to Glue that haven't been used before\n- Monitor and alert on Glue job creation with privileged roles\n- Regularly audit Glue jobs for excessive IAM permissions\n- Regularly audit all IAM roles that trust the Glue service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/glue/glue-003.yaml"
+      },
+      {
+        "title": "HackingTheCloud - PassRole + Glue CreateJob Privilege Escalation",
+        "url": "https://hackingthe.cloud/aws/exploitation/iam_privilege_escalation/#iampassrole-gluecreatejob"
+      },
+      {
+        "title": "HackTricks - AWS - Glue Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-glue-privesc/index.html#iampassrole-gluecreatejob--glueupdatejob-gluestartjobrun--gluecreatetrigger"
+      },
+      {
+        "title": "Rhino Security Labs - CloudGoat Glue_privesc Walkthrough",
+        "url": "https://rhinosecuritylabs.com/cloud-security/cloudgoat-walkthrough-glue_privesc/"
+      },
+      {
+        "title": "CloudGoat - glue_privesc Scenario",
+        "url": "https://github.com/RhinoSecurityLabs/cloudgoat/tree/master/cloudgoat/scenarios/aws/glue_privesc"
+      }
+    ]
+  },
+  "codebuild-001": {
+    "id": "codebuild-001",
+    "name": "iam:PassRole + codebuild:CreateProject + codebuild:StartBuild",
+    "description": "A principal with `iam:PassRole`, `codebuild:CreateProject`, and `codebuild:StartBuild` can create a new CodeBuild project and attach an existing privileged IAM role to it. By starting a build with a malicious buildspec, the attacker can execute arbitrary code with the permissions of the attached role, allowing privilege escalation. This is a classic \"pass role to service\" privilege escalation pattern where the combination of service creation, role passing, and execution permissions creates an indirect path to elevated privileges. The level of access gained depends on the permissions of the available roles.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a CodeBuild project need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificCodeBuildRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"codebuild.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual CodeBuild project creation followed by immediate build execution\n- Monitor CloudTrail for CodeBuild project creation by principals who do not usually create projects\n- Monitor CloudTrail for roles being passed to CodeBuild that haven't been used before\n- Monitor and alert on CodeBuild project creation with privileged roles\n- Regularly audit CodeBuild projects for excessive IAM permissions\n- Regularly audit all IAM roles that trust the CodeBuild service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/codebuild/codebuild-001.yaml"
+      },
+      {
+        "title": "IAM Vulnerable - CodeBuild PassRole",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "HackTricks - AWS - Codebuild Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-codebuild-privesc/index.html#iampassrole-codebuildcreateproject-codebuildstartbuild--codebuildstartbuildbatch"
+      }
+    ]
+  },
+  "sagemaker-001": {
+    "id": "sagemaker-001",
+    "name": "iam:PassRole + sagemaker:CreateNotebookInstance",
+    "description": "A principal with `iam:PassRole` and `sagemaker:CreateNotebookInstance` can create a SageMaker notebook instance with a privileged execution role. SageMaker notebooks run Jupyter environments that provide shell access and can execute arbitrary code with the permissions of the attached IAM role. The attacker can then access the notebook and run commands with elevated privileges.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a SageMaker notebook instance need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificSageMakerRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"sagemaker.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual SageMaker notebook creation followed by immediate access\n- Monitor CloudTrail for notebook instance creation by principals who do not usually create notebooks\n- Monitor CloudTrail for roles being passed to SageMaker that haven't been used before\n- Monitor and alert on SageMaker notebook creation with privileged roles\n- Regularly audit SageMaker notebook instances for excessive IAM permissions\n- Regularly audit all IAM roles that trust the SageMaker service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/sagemaker/sagemaker-001.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "IAM Vulnerable - SageMaker PassRole",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "HackTricks - AWS - SageMaker Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-sagemaker-privesc/index.html#iampassrole--sagemakercreatenotebookinstance-sagemakercreatepresignednotebookinstanceurl"
+      }
+    ]
+  },
+  "sagemaker-002": {
+    "id": "sagemaker-002",
+    "name": "iam:PassRole + sagemaker:CreateTrainingJob",
+    "description": "A principal with `iam:PassRole` and `sagemaker:CreateTrainingJob` can create a SageMaker training job with a privileged execution role. Training jobs can execute arbitrary container code and access AWS APIs with the permissions of the attached IAM role. By creating a training job with a malicious training script or container, the attacker can execute code with elevated privileges and exfiltrate credentials or modify AWS resources.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a SageMaker training job need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificSageMakerRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"sagemaker.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual SageMaker training job creation followed by immediate execution\n- Monitor CloudTrail for training job creation by principals who do not usually create training jobs\n- Monitor CloudTrail for roles being passed to SageMaker that haven't been used before\n- Monitor and alert on SageMaker training job creation with privileged roles\n- Regularly audit SageMaker training jobs for excessive IAM permissions\n- Regularly audit all IAM roles that trust the SageMaker service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/sagemaker/sagemaker-002.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "IAM Vulnerable - SageMaker PassRole",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "HackTricks - AWS - SageMaker Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-sagemaker-privesc/index.html#sagemakercreatetrainingjob-iampassrole"
+      }
+    ]
+  },
+  "sagemaker-003": {
+    "id": "sagemaker-003",
+    "name": "iam:PassRole + sagemaker:CreateProcessingJob",
+    "description": "A principal with `iam:PassRole` and `sagemaker:CreateProcessingJob` can create a SageMaker processing job with a privileged execution role. Processing jobs can execute arbitrary container code for data processing tasks and access AWS APIs with the permissions of the attached IAM role. By creating a processing job with a malicious container or processing script, the attacker can execute code with elevated privileges.",
+    "recommendation": "High powered service roles + overly permissive `iam:PassRole` is what makes this privilege escalation path exploitable and impactful.\n\n- **Avoid administrative service roles** - Very rarely does a SageMaker processing job need administrative access. Use the principle of least privilege.\n- **Avoid granting `iam:PassRole` on all resources** - Whenever possible, restrict `iam:PassRole` to specific roles or specific services.\n\nUse IAM policy conditions to restrict which roles can be passed and to which services:\n\n```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": \"iam:PassRole\",\n  \"Resource\": \"arn:aws:iam::ACCOUNT_ID:role/SpecificSageMakerRole\",\n  \"Condition\": {\n    \"StringEquals\": {\n      \"iam:PassedToService\": \"sagemaker.amazonaws.com\"\n    }\n  }\n}\n```\n\n- Monitor CloudTrail for unusual SageMaker processing job creation followed by immediate execution\n- Monitor CloudTrail for processing job creation by principals who do not usually create processing jobs\n- Monitor CloudTrail for roles being passed to SageMaker that haven't been used before\n- Monitor and alert on SageMaker processing job creation with privileged roles\n- Regularly audit SageMaker processing jobs for excessive IAM permissions\n- Regularly audit all IAM roles that trust the SageMaker service and down-scope any roles with administrative access",
+    "references": [
+      {
+        "title": "pathfinding.cloud",
+        "url": "https://github.com/DataDog/pathfinding.cloud/blob/f1155e64c81dda60a3f5f3c0aac1e41633a30cd6/data/paths/aws/sagemaker/sagemaker-003.yaml"
+      },
+      {
+        "title": "AWS Privilege Escalation Methods and Mitigation",
+        "url": "https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/"
+      },
+      {
+        "title": "IAM Vulnerable - SageMaker PassRole",
+        "url": "https://github.com/BishopFox/iam-vulnerable"
+      },
+      {
+        "title": "HackTricks - AWS - SageMaker Privesc",
+        "url": "https://cloud.hacktricks.wiki/en/pentesting-cloud/aws-security/aws-privilege-escalation/aws-sagemaker-privesc/index.html#sagemakercreateprocessingjob-iampassrole"
+      }
+    ]
+  }
+}

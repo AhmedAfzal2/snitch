@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #e6e8ec;
+  --color-muted: #9aa1ae;
+  --color-line: #323742;
+  --color-panel: #14161b;
+  --color-card: #191c22;
+  --color-hover: #262a33;
+  --color-selected: #1f3350;
+  --color-accent: #c2ce5c;
+  --color-critical: #ff6b6b;
+  --color-high: #ff9f5a;
+  --color-medium: #e6b84a;
+}
+
+/* Native controls, scrollbars and drop-downs follow the theme too. */
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-panel text-ink;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.cm-editor,
+.cm-editor .cm-gutters {
+  background: var(--color-panel) !important;
+}
+
+.cm-editor .cm-evidence {
+  background: #4a3a12;
+}
+
+.prose-snitch {
+  @apply mt-1 space-y-2 break-words;
+  a { @apply text-accent underline; }
+  ul { @apply ml-4 list-disc; }
+  ol { @apply ml-4 list-decimal; }
+  code { @apply font-mono text-[0.92em]; }
+  pre { @apply overflow-auto rounded bg-panel p-2 text-ink; }
+}

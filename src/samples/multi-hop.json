@@ -1,0 +1,124 @@
+{
+  "UserDetailList": [
+    {
+      "Path": "/",
+      "UserName": "intern-ivan",
+      "UserId": "AIDAEXAMPLEINTERNIVAN",
+      "Arn": "arn:aws:iam::123456789012:user/intern-ivan",
+      "UserPolicyList": [
+        {
+          "PolicyName": "build-access",
+          "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": "sts:AssumeRole",
+                "Resource": "arn:aws:iam::123456789012:role/BuildRole"
+              }
+            ]
+          }
+        }
+      ],
+      "GroupList": [],
+      "AttachedManagedPolicies": []
+    }
+  ],
+  "GroupDetailList": [],
+  "RoleDetailList": [
+    {
+      "Path": "/",
+      "RoleName": "BuildRole",
+      "RoleId": "AROAEXAMPLEBUILDROLE",
+      "Arn": "arn:aws:iam::123456789012:role/BuildRole",
+      "AssumeRolePolicyDocument": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Principal": {
+              "AWS": "arn:aws:iam::123456789012:root"
+            },
+            "Action": "sts:AssumeRole"
+          }
+        ]
+      },
+      "InstanceProfileList": [],
+      "RolePolicyList": [
+        {
+          "PolicyName": "pipeline",
+          "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": "sts:AssumeRole",
+                "Resource": "arn:aws:iam::123456789012:role/PipelineRole"
+              }
+            ]
+          }
+        }
+      ],
+      "AttachedManagedPolicies": []
+    },
+    {
+      "Path": "/",
+      "RoleName": "PipelineRole",
+      "RoleId": "AROAEXAMPLEPIPELINEROLE",
+      "Arn": "arn:aws:iam::123456789012:role/PipelineRole",
+      "AssumeRolePolicyDocument": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Principal": {
+              "AWS": "arn:aws:iam::123456789012:role/BuildRole"
+            },
+            "Action": "sts:AssumeRole"
+          }
+        ]
+      },
+      "InstanceProfileList": [],
+      "RolePolicyList": [],
+      "AttachedManagedPolicies": [
+        {
+          "PolicyName": "ci-permissions",
+          "PolicyArn": "arn:aws:iam::123456789012:policy/ci-permissions"
+        }
+      ]
+    }
+  ],
+  "Policies": [
+    {
+      "PolicyName": "ci-permissions",
+      "Arn": "arn:aws:iam::123456789012:policy/ci-permissions",
+      "DefaultVersionId": "v1",
+      "AttachmentCount": 1,
+      "IsAttachable": true,
+      "PolicyVersionList": [
+        {
+          "Document": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "codepipeline:StartPipelineExecution"
+                ],
+                "Resource": "*"
+              },
+              {
+                "Sid": "UpdatePolicies",
+                "Effect": "Allow",
+                "Action": "iam:CreatePolicyVersion",
+                "Resource": "arn:aws:iam::123456789012:policy/*"
+              }
+            ]
+          },
+          "VersionId": "v1",
+          "IsDefaultVersion": true
+        }
+      ]
+    }
+  ]
+}
